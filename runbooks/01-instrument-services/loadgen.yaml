@@ -1,0 +1,27 @@
+# Runbook 01: traffic for shift-report.
+# Two report requests a second for random lines and dates. About 1 in 10 asks for
+# line-9, which doesn't exist (404); line-counts fails about 1 in 20 on its own (502).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: loadgen, labels: { app: loadgen } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: loadgen } }
+  template:
+    metadata: { labels: { app: loadgen } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: curl
+          image: curlimages/curl:8.10.1
+          command:
+            - sh
+            - -c
+            - |
+              while true; do
+                n=$((RANDOM % 10)); line=line-$((n % 3 + 1)); [ $n = 9 ] && line=line-9
+                day=$(printf '2026-11-%02d' $((RANDOM % 28 + 1)))
+                echo "$(date -u +%H:%M:%S) $line $day $(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://shift-report:8080/report/$line?date=$day")"
+                sleep 0.5
+              done
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 32Mi } }

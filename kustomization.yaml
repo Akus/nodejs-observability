@@ -1,0 +1,20 @@
+# The two services, deployed from source: each pod installs its package.json at start (the
+# init container in deploy/services.yaml) instead of pulling a built image, so a code change
+# is just
+#   kubectl apply -k .
+# The configMapGenerator hash suffix changes with the code and rolls the pods. The namespace
+# is the one runbook 01 practises in.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nodejs-01
+resources:
+  - deploy/services.yaml
+configMapGenerator:
+  - name: shift-report-src
+    files:
+      - services/shift-report/package.json
+      - services/shift-report/server.js
+  - name: line-counts-src
+    files:
+      - services/line-counts/package.json
+      - services/line-counts/server.js

@@ -1,0 +1,19 @@
+# Runbook 01's solution, complete: the repo root's kustomization after the fix.
+#   kubectl apply -k runbooks/01-instrument-services/solution
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nodejs-01
+resources:
+  - deploy/services.yaml
+  - deploy/collector.yaml
+configMapGenerator:
+  - name: shift-report-src
+    files:
+      - services/shift-report/package.json
+      - services/shift-report/server.js
+      - services/shift-report/tracing.js
+  - name: line-counts-src
+    files:
+      - services/line-counts/package.json
+      - services/line-counts/server.js
+      - services/line-counts/tracing.js

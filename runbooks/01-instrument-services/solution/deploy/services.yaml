@@ -1,0 +1,109 @@
+# shift-report and line-counts, instrumented: started with tracing.js, configured by the
+# OTEL_* environment, sending OTLP to the collector (collector.yaml).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shift-report
+  labels: { app: shift-report }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: shift-report } }
+  template:
+    metadata:
+      labels: { app: shift-report }
+    spec:
+      initContainers:
+        # Stands in for "docker build": copy the source and install its dependencies.
+        - name: npm-install
+          image: node:24.23.0-alpine
+          workingDir: /app
+          command: [sh, -c, "cp /src/* /app/ && npm install --omit=dev --no-audit --no-fund --loglevel=error"]
+          volumeMounts:
+            - { name: src, mountPath: /src }
+            - { name: app, mountPath: /app }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+      containers:
+        - name: app
+          image: node:24.23.0-alpine
+          workingDir: /app
+          command: [node, --require, ./tracing.js, server.js]
+          env:
+            - { name: PORT, value: "8080" }
+            - { name: OTEL_SERVICE_NAME, value: "shift-report" }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector:4318" }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: "http/protobuf" }
+            - { name: OTEL_TRACES_EXPORTER, value: "otlp" }
+            - { name: OTEL_METRICS_EXPORTER, value: "otlp" }
+            - { name: OTEL_LOGS_EXPORTER, value: "otlp" }
+            - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "15000" }
+            - { name: COUNTS_URL, value: "http://line-counts:8080" }
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          volumeMounts:
+            - { name: app, mountPath: /app }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+      volumes:
+        - { name: src, configMap: { name: shift-report-src } }
+        - { name: app, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shift-report
+spec:
+  selector: { app: shift-report }
+  ports: [{ name: http, port: 8080, targetPort: http }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: line-counts
+  labels: { app: line-counts }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: line-counts } }
+  template:
+    metadata:
+      labels: { app: line-counts }
+    spec:
+      initContainers:
+        # Stands in for "docker build": copy the source and install its dependencies.
+        - name: npm-install
+          image: node:24.23.0-alpine
+          workingDir: /app
+          command: [sh, -c, "cp /src/* /app/ && npm install --omit=dev --no-audit --no-fund --loglevel=error"]
+          volumeMounts:
+            - { name: src, mountPath: /src }
+            - { name: app, mountPath: /app }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+      containers:
+        - name: app
+          image: node:24.23.0-alpine
+          workingDir: /app
+          command: [node, --require, ./tracing.js, server.js]
+          env:
+            - { name: PORT, value: "8080" }
+            - { name: OTEL_SERVICE_NAME, value: "line-counts" }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector:4318" }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: "http/protobuf" }
+            - { name: OTEL_TRACES_EXPORTER, value: "otlp" }
+            - { name: OTEL_METRICS_EXPORTER, value: "otlp" }
+            - { name: OTEL_LOGS_EXPORTER, value: "otlp" }
+            - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "15000" }
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          volumeMounts:
+            - { name: app, mountPath: /app }
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+      volumes:
+        - { name: src, configMap: { name: line-counts-src } }
+        - { name: app, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: line-counts
+spec:
+  selector: { app: line-counts }
+  ports: [{ name: http, port: 8080, targetPort: http }]
