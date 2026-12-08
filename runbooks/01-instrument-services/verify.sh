@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runbook 01: checks the three signals in the platform's backends, and that they point at each
 # other. Only telemetry that arrived after setup.sh counts: the backends are shared and keep
-# earlier attempts. Queries go through the API server's service proxy, no port-forward needed.
+# earlier attempts, and every query is scoped to nodejs-01: other runbooks run the same
+# services under the same names. Queries go through the API server's service proxy.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 HOMELAB_DIR="${HOMELAB_DIR:-$ROOT/../2608-k8s-home-lab}"
@@ -33,28 +34,28 @@ check "both services set an OTLP endpoint, and it is not a backend (got '$APPS_E
   bash -c '[[ $(wc -w <<<"$1") -ge 2 ]] && ! grep -qE "tempo|loki|prometheus" <<<"$1"' _ "$APPS_ENV"
 
 echo "Traces"
-check "Tempo has traces from shift-report" test "$(count_traces '{ resource.service.name = "shift-report" }')" -gt 0
-check "Tempo has traces from line-counts" test "$(count_traces '{ resource.service.name = "line-counts" }')" -gt 0
+check "Tempo has traces from shift-report" test "$(count_traces '{ resource.k8s.namespace.name = "nodejs-01" && resource.service.name = "shift-report" }')" -gt 0
+check "Tempo has traces from line-counts" test "$(count_traces '{ resource.k8s.namespace.name = "nodejs-01" && resource.service.name = "line-counts" }')" -gt 0
 check "one trace spans both services (context propagated)" \
-  test "$(count_traces '{ resource.service.name = "shift-report" && kind = server } >> { resource.service.name = "line-counts" && kind = server }')" -gt 0
+  test "$(count_traces '{ resource.k8s.namespace.name = "nodejs-01" && resource.service.name = "shift-report" && kind = server } >> { resource.k8s.namespace.name = "nodejs-01" && resource.service.name = "line-counts" && kind = server }')" -gt 0
 check "a custom span 'build-report' carries the line as report.line" \
   test "$(count_traces '{ name = "build-report" && span.report.line =~ "line-.*" }')" -gt 0
 check "spans carry k8s.pod.name and k8s.namespace.name" \
   test "$(count_traces "{ resource.service.name = \"shift-report\" && resource.k8s.namespace.name = \"$NS\" && resource.k8s.pod.name =~ \"shift-report-.*\" }")" -gt 0
 check "failed upstream calls show as error spans" \
-  test "$(count_traces '{ resource.service.name = "shift-report" && kind = server && status = error }')" -gt 0
+  test "$(count_traces '{ resource.k8s.namespace.name = "nodejs-01" && resource.service.name = "shift-report" && kind = server && status = error }')" -gt 0
 
 echo "Metrics"
 check "Prometheus has shift-report's HTTP server duration histogram" \
-  gt0 "$(promval "sum($(recent 'http_server_request_duration_seconds_count{job="shift-report"}'))")"
+  gt0 "$(promval "sum($(recent 'http_server_request_duration_seconds_count{job="shift-report", k8s_namespace_name="nodejs-01"}'))")"
 check "the HTTP metrics use the route template, not the raw path" \
-  gt0 "$(promval "count($(recent 'http_server_request_duration_seconds_count{job="shift-report", http_route="/report/:line"}'))")"
+  gt0 "$(promval "count($(recent 'http_server_request_duration_seconds_count{job="shift-report", k8s_namespace_name="nodejs-01", http_route="/report/:line"}'))")"
 check "a custom counter shift_reports_total exists, split by result" \
-  test "$(promval "count(count by (result) ($(recent 'shift_reports_total{job="shift-report"}')))")" -ge 2
+  test "$(promval "count(count by (result) ($(recent 'shift_reports_total{job="shift-report", k8s_namespace_name="nodejs-01"}')))")" -ge 2
 # Histogram buckets left out: they multiply every series by ~15 whatever the labels are.
 # A correct solution peaks at 4 (6-8 while a pod is replaced: the pod name is a label); a
 # date label reached 27 within a minute on the test run.
-MAXV=$(promval "max(count by (__name__, job) ($(recent '{job=~"shift-report|line-counts", __name__!~".*_bucket|target_info"}')))")
+MAXV=$(promval "max(count by (__name__, job) ($(recent '{job=~"shift-report|line-counts", k8s_namespace_name="nodejs-01", __name__!~".*_bucket|target_info"}')))")
 check "no metric has more than 15 series per service (no date, path or id as a label; most: ${MAXV%.*})" \
   awk -v v="$MAXV" 'BEGIN { exit !(v > 0 && v <= 15) }'
 
@@ -62,15 +63,15 @@ echo "Logs"
 LINES=$(kubectl -n $NS logs deploy/shift-report -c app --tail=50 2>/dev/null)
 check "shift-report logs JSON to stdout" bash -c 'jq -e . >/dev/null 2>&1 <<<"$1" && test -n "$1"' _ "$LINES"
 check "its stdout log lines carry trace_id" grep -q '"trace_id"' <<<"$LINES"
-NLOKI=$(loki '{service_name="shift-report"} | trace_id != ""' | jq '[.data.result[].values[]] | length' 2>/dev/null || echo 0)
+NLOKI=$(loki '{service_name="shift-report", k8s_namespace_name="nodejs-01"} | trace_id != ""' | jq '[.data.result[].values[]] | length' 2>/dev/null || echo 0)
 check "Loki has shift-report log lines with trace_id" test "${NLOKI:-0}" -gt 0
 check "Loki has line-counts log lines" \
-  test "$(loki '{service_name="line-counts"}' | jq '[.data.result[].values[]] | length' 2>/dev/null || echo 0)" -gt 0
+  test "$(loki '{service_name="line-counts", k8s_namespace_name="nodejs-01"}' | jq '[.data.result[].values[]] | length' 2>/dev/null || echo 0)" -gt 0
 # The real test: take a trace that went through both services and find its logs.
-TID=$(tempo '{ resource.service.name = "shift-report" && kind = server && status = error } >> { resource.service.name = "line-counts" }' 5 |
+TID=$(tempo '{ resource.k8s.namespace.name = "nodejs-01" && resource.service.name = "shift-report" && kind = server && status = error } >> { resource.k8s.namespace.name = "nodejs-01" && resource.service.name = "line-counts" }' 5 |
   jq -r '.traces[0].traceID // empty' 2>/dev/null)
 if [[ -n "$TID" ]]; then
-  NT=$(loki "{service_name=~\"shift-report|line-counts\"} | trace_id=\"$TID\"" | jq -r '[.data.result[].stream.service_name] | unique | length' 2>/dev/null)
+  NT=$(loki "{service_name=~\"shift-report|line-counts\", k8s_namespace_name=\"nodejs-01\"} | trace_id=\"$TID\"" | jq -r '[.data.result[].stream.service_name] | unique | length' 2>/dev/null)
   check "a failed request's trace ($TID) finds log lines from both services in Loki" test "${NT:-0}" -ge 2
 else
   fail "no failed cross-service trace to follow into Loki"
