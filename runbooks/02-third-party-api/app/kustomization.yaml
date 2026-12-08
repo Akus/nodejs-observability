@@ -1,0 +1,20 @@
+# Runbook 02's starting point: runbook 01's solution in nodejs-02, plus shift-report v2, which
+# calls the third-party tariff API. Work here, then from the repo root:
+#   kubectl apply -k runbooks/02-third-party-api/app
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nodejs-02
+resources:
+  - deploy/services.yaml
+  - deploy/collector.yaml
+configMapGenerator:
+  - name: shift-report-src
+    files:
+      - services/shift-report/package.json
+      - services/shift-report/server.js
+      - services/shift-report/tracing.js
+  - name: line-counts-src
+    files:
+      - services/line-counts/package.json
+      - services/line-counts/server.js
+      - services/line-counts/tracing.js

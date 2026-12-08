@@ -1,0 +1,20 @@
+# Runbook 02's solution, complete: app/ after the fix.
+#   kubectl apply -k runbooks/02-third-party-api/solution
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nodejs-02
+resources:
+  - deploy/services.yaml
+  - deploy/collector.yaml
+configMapGenerator:
+  - name: shift-report-src
+    files:
+      - services/shift-report/package.json
+      - services/shift-report/server.js
+      - services/shift-report/tracing.js
+      - services/shift-report/tariff.js
+  - name: line-counts-src
+    files:
+      - services/line-counts/package.json
+      - services/line-counts/server.js
+      - services/line-counts/tracing.js

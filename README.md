@@ -35,6 +35,7 @@ is runbook 01's starting point.
 | # | Runbook | Practises |
 | --- | --- | --- |
 | [01](runbooks/01-instrument-services/) | Instrument a new Node.js service: traces, metrics, logs | OTel SDK, Collector, context propagation, k8s attributes, cardinality, trace-log correlation |
+| [02](runbooks/02-third-party-api/) | Monitor a third-party API your service depends on | Client spans and retries, timeouts, outcome labels, rate-limit quota, secrets in telemetry, vendor alerts |
 
 Same format as the home-lab runbooks: `setup.sh`, `verify.sh`, `cleanup.sh`, and a README with
 Situation, Task, Hints and Solution folded away. They practise in namespace `nodejs-NN`, source

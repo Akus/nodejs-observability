@@ -7,7 +7,8 @@ in the [2608-k8s-home-lab](https://github.com/Akus/2608-k8s-home-lab) repo's CLA
 ## Rules specific to this repo
 
 - The services at the root stay **uninstrumented**: they are runbook 01's starting point.
-  Instrumented code belongs in `runbooks/NN-*/solution/`.
+  Instrumented code belongs in `runbooks/NN-*/`: `solution/`, or a later runbook's starting
+  tree `app/` (02 starts from 01's solution).
 - Platform pieces (namespaces beyond the practice ones, Tempo, Loki, Prometheus and Grafana
   config, Argo CD Applications) belong in 2608-k8s-home-lab `clusters/home-lab/monitoring`,
   not here. The OpenTelemetry Collector is the app's and lives here.

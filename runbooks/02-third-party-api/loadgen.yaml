@@ -1,0 +1,28 @@
+# Runbook 02: traffic for shift-report, as in runbook 01 (two report requests a second, random
+# lines and dates, ~1 in 10 for the missing line-9), plus ~1 in 10 for 2026-11-31, a date that
+# doesn't exist: line-counts doesn't care, the tariff API does. curl gives up after 3 s and
+# logs 000: what a user waiting on a slow report sees.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: loadgen, labels: { app: loadgen } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: loadgen } }
+  template:
+    metadata: { labels: { app: loadgen } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: curl
+          image: curlimages/curl:8.10.1
+          command:
+            - sh
+            - -c
+            - |
+              while true; do
+                n=$((RANDOM % 10)); line=line-$((n % 3 + 1)); [ $n = 9 ] && line=line-9
+                day=$(printf '2026-11-%02d' $((RANDOM % 30 + 1))); [ $((RANDOM % 10)) = 0 ] && day=2026-11-31
+                echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $line $day $(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://shift-report:8080/report/$line?date=$day")"
+                sleep 0.5
+              done
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 32Mi } }
