@@ -1,1 +1,4 @@
 node_modules/
+
+# Editor settings, local to this machine (the green workspace palette)
+.vscode/
